@@ -501,6 +501,19 @@ final class CurlClient implements HttpClientInterface
                     $curlHeaders[] = "{$name}: {$value}";
                 }
             }
+            // libcurl sends no length for an empty PUT, POST or PATCH body,
+            // and some servers reject that request, so state the length.
+            if ($uploadBody === null
+                && $declaredLength === null
+                && !$hasTransferEncoding
+                && \in_array(
+                    \strtoupper($request->getMethod()),
+                    ['PUT', 'POST', 'PATCH'],
+                    true
+                )
+            ) {
+                $curlHeaders[] = 'Content-Length: 0';
+            }
             \curl_setopt(
                 $handle,
                 CURLOPT_HTTPHEADER,
