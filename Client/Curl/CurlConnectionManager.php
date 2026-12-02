@@ -92,6 +92,8 @@ final class CurlConnectionManager implements ConnectionManagerInterface
      *
      * @throws CancelledException If cancellation is requested.
      * @throws ConnectionAcquireTimeoutException On acquisition timeout.
+     * @throws \LogicException When the factory creates a connection that is
+     *     not a CurlConnection.
      */
     public function lease(
         RequestContext $requestContext,

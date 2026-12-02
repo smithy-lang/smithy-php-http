@@ -174,6 +174,7 @@ final class CurlClient implements HttpClientInterface
      * make progress on the shared curl_multi handle.
      *
      * @throws \InvalidArgumentException If request trailers are configured.
+     * @throws HttpException If the transfer fails.
      */
     public function sendRequest(
         RequestInterface $request,

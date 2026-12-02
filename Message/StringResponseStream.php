@@ -159,6 +159,8 @@ final class StringResponseStream implements StreamInterface
 
     /**
      * Read bytes from the stream.
+     *
+     * @throws \InvalidArgumentException If the length is negative.
      */
     public function read(int $length): string
     {
