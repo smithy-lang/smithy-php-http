@@ -194,7 +194,8 @@ final class ResourceRequestStream implements RequestStreamInterface
             return $this->size;
         }
 
-        if ($this->resource === null) {
+        $resource = $this->resource;
+        if ($resource === null) {
             return null;
         }
 
@@ -202,7 +203,7 @@ final class ResourceRequestStream implements RequestStreamInterface
             return null;
         }
 
-        $stats = \fstat($this->resource);
+        $stats = \fstat($resource);
         if ($stats === false || !isset($stats['size'])) {
             return null;
         }
