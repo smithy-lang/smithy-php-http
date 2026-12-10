@@ -25,29 +25,96 @@ use Smithy\Http\Message\{
 
 /**
  * Apply HTTP headers and request options to one client request.
+ *
+ * Every argument is optional. A null option keeps the client's value, so
+ * only the options you set change for the call. `trailers` and
+ * `cancellation` apply to one call only and cannot be cleared. Use
+ * `clearProxy: true` to send the call directly when the client has a proxy.
+ *
+ * ```php
+ * new HttpRequestOverride(headers: ['x-trace' => 'abc'], timeout: 10.0);
+ * ```
  */
 final readonly class HttpRequestOverride implements
     TransportRequestOverrideInterface
 {
     public const KEY = '@http';
 
+    /** @var array<string, string|list<string>> */
+    public array $headers;
+
     /** @var array<string, array{0: string, 1: list<string>}> */
     private array $normalizedHeaders;
 
+    /** @var array<string, mixed> */
+    private array $optionOverrides;
+
     /**
-     * @param array<string, mixed> $optionOverrides Partial HTTP options.
      * @param array<string, string|list<string>> $headers Request headers.
+     * @param float|null $timeout Request timeout in seconds.
+     * @param string|null $proxy Proxy URL for this call.
+     * @param bool|null $decodeContent Decode content-encoded responses.
+     * @param RequestTrailers|null $trailers Request trailer fields.
+     * @param CancellationInterface|null $cancellation Cancellation signal.
+     * @param int|null $responseBufferSize Buffered response bytes before
+     *        backpressure.
+     * @param int|null $maxBufferedResponseBytes Largest response body
+     *        buffered in memory.
+     * @param float|null $readTimeout Response read inactivity timeout.
+     * @param int|null $maxResponseBodyBytes Maximum decoded response bytes.
+     * @param int|null $uploadBufferSize Upload buffer size in bytes.
+     * @param int|null $bufferedDownloadBufferSize Buffered download size.
+     * @param bool $clearProxy Send this call without the client's proxy.
      *
-     * @throws \InvalidArgumentException If a header name or value is invalid.
+     * @throws \InvalidArgumentException If a header or option is invalid.
      */
-    private function __construct(
-        private array $optionOverrides,
-        public array $headers,
-        public ?HttpRequestOptions $options
-    )
-    {
+    public function __construct(
+        array $headers = [],
+        ?float $timeout = null,
+        ?string $proxy = null,
+        ?bool $decodeContent = null,
+        ?RequestTrailers $trailers = null,
+        ?CancellationInterface $cancellation = null,
+        ?int $responseBufferSize = null,
+        ?int $maxBufferedResponseBytes = null,
+        ?float $readTimeout = null,
+        ?int $maxResponseBodyBytes = null,
+        ?int $uploadBufferSize = null,
+        ?int $bufferedDownloadBufferSize = null,
+        bool $clearProxy = false
+    ) {
+        if ($proxy !== null && $clearProxy) {
+            throw new \InvalidArgumentException(
+                'proxy and clearProxy cannot both be provided.'
+            );
+        }
+
+        $overrides = [];
+        $typed = [
+            'timeout' => $timeout,
+            'proxy' => $proxy,
+            'decode_content' => $decodeContent,
+            'trailers' => $trailers,
+            'cancellation' => $cancellation,
+            'response_buffer_size' => $responseBufferSize,
+            'max_buffered_response_bytes' => $maxBufferedResponseBytes,
+            'read_timeout' => $readTimeout,
+            'max_response_body_bytes' => $maxResponseBodyBytes,
+            'upload_buffer_size' => $uploadBufferSize,
+            'buffered_download_buffer_size' => $bufferedDownloadBufferSize
+        ];
+        foreach ($typed as $name => $value) {
+            if ($value !== null) {
+                $overrides[$name] = $value;
+            }
+        }
+        if ($clearProxy) {
+            $overrides['proxy'] = null;
+        }
+
+        $this->headers = self::validateHeaders($headers);
         $normalized = [];
-        foreach ($headers as $name => $values) {
+        foreach ($this->headers as $name => $values) {
             HttpMessageValidator::validateHeaderName($name);
             $normalized[\strtolower($name)] = [
                 $name,
@@ -56,23 +123,38 @@ final readonly class HttpRequestOverride implements
         }
 
         $this->normalizedHeaders = $normalized;
+        $this->optionOverrides = $overrides;
     }
 
     /**
      * Create an HTTP override from its public request-override value.
+     *
+     * An array merges field by field onto the client's options. A null
+     * `proxy` sends the call directly. A null `trailers` or `cancellation`
+     * keeps the client's value, since both apply to one call only. An
+     * HttpRequestOptions instance sets every option it holds, except null
+     * `trailers` and `cancellation`.
      */
     public static function fromValue(mixed $value): self
     {
-        $options = null;
-        $optionOverrides = [];
-        $headers = [];
         if ($value instanceof HttpRequestOptions) {
-            $options = $value;
-        } elseif (\is_array($value)) {
-            $optionOverrides = $value;
-            $headers = self::extractHeaders($optionOverrides);
-            self::validateOptionOverrides($optionOverrides);
-        } else {
+            return new self(
+                timeout: $value->timeout,
+                proxy: $value->proxy,
+                decodeContent: $value->decodeContent,
+                trailers: $value->trailers,
+                cancellation: $value->cancellation,
+                responseBufferSize: $value->responseBufferSize,
+                maxBufferedResponseBytes: $value->maxBufferedResponseBytes,
+                readTimeout: $value->readTimeout,
+                maxResponseBodyBytes: $value->maxResponseBodyBytes,
+                uploadBufferSize: $value->uploadBufferSize,
+                bufferedDownloadBufferSize: $value->bufferedDownloadBufferSize,
+                clearProxy: $value->proxy === null
+            );
+        }
+
+        if (!\is_array($value)) {
             throw new \InvalidArgumentException(
                 self::KEY
                     . ' must be an array or '
@@ -81,7 +163,49 @@ final readonly class HttpRequestOverride implements
             );
         }
 
-        return new self($optionOverrides, $headers, $options);
+        $options = $value;
+        $headers = self::extractHeaders($options);
+        self::validateOptionOverrides($options);
+        $proxy = self::stringOption($options, 'proxy');
+
+        return new self(
+            headers: $headers,
+            timeout: self::floatOption($options, 'timeout'),
+            proxy: $proxy,
+            decodeContent: self::boolOption($options, 'decode_content'),
+            trailers: self::objectOption(
+                $options,
+                'trailers',
+                RequestTrailers::class
+            ),
+            cancellation: self::objectOption(
+                $options,
+                'cancellation',
+                CancellationInterface::class
+            ),
+            responseBufferSize: self::intOption(
+                $options,
+                'response_buffer_size'
+            ),
+            maxBufferedResponseBytes: self::intOption(
+                $options,
+                'max_buffered_response_bytes'
+            ),
+            readTimeout: self::floatOption($options, 'read_timeout'),
+            maxResponseBodyBytes: self::intOption(
+                $options,
+                'max_response_body_bytes'
+            ),
+            uploadBufferSize: self::intOption(
+                $options,
+                'upload_buffer_size'
+            ),
+            bufferedDownloadBufferSize: self::intOption(
+                $options,
+                'buffered_download_buffer_size'
+            ),
+            clearProxy: $proxy === null && \array_key_exists('proxy', $options)
+        );
     }
 
     /** @inheritDoc */
@@ -89,10 +213,7 @@ final readonly class HttpRequestOverride implements
         TransportInterface $transport
     ): ?TransportOptionsInterface
     {
-        if ($this->options === null
-            && $this->optionOverrides === []
-            && $this->headers === []
-        ) {
+        if ($this->optionOverrides === [] && $this->headers === []) {
             return null;
         }
         if (!HttpMessageExchange::instance()->isCompatibleWith(
@@ -103,7 +224,7 @@ final readonly class HttpRequestOverride implements
             );
         }
 
-        if ($this->options === null && $this->optionOverrides === []) {
+        if ($this->optionOverrides === []) {
             return null;
         }
 
@@ -151,10 +272,6 @@ final readonly class HttpRequestOverride implements
         HttpRequestOptions $defaults
     ): ?HttpRequestOptions
     {
-        if ($this->options !== null) {
-            return $this->options;
-        }
-
         if ($this->optionOverrides === []) {
             return null;
         }
@@ -162,63 +279,45 @@ final readonly class HttpRequestOverride implements
         $options = $this->optionOverrides;
 
         return new HttpRequestOptions(
-            timeout: self::floatOption(
-                $options,
-                'timeout',
-                $defaults->timeout
-            ),
-            proxy: self::nullableStringOption(
-                $options,
-                'proxy',
-                $defaults->proxy
-            ),
-            decodeContent: self::boolOption(
-                $options,
-                'decode_content',
-                $defaults->decodeContent
-            ),
+            timeout: self::floatOption($options, 'timeout')
+                ?? $defaults->timeout,
+            proxy: \array_key_exists('proxy', $options)
+                ? self::stringOption($options, 'proxy')
+                : $defaults->proxy,
+            decodeContent: self::boolOption($options, 'decode_content')
+                ?? $defaults->decodeContent,
             trailers: self::objectOption(
                 $options,
                 'trailers',
-                RequestTrailers::class,
-                $defaults->trailers
-            ),
+                RequestTrailers::class
+            ) ?? $defaults->trailers,
             cancellation: self::objectOption(
                 $options,
                 'cancellation',
-                CancellationInterface::class,
-                $defaults->cancellation
-            ),
+                CancellationInterface::class
+            ) ?? $defaults->cancellation,
             responseBufferSize: self::intOption(
                 $options,
-                'response_buffer_size',
-                $defaults->responseBufferSize
-            ),
+                'response_buffer_size'
+            ) ?? $defaults->responseBufferSize,
             maxBufferedResponseBytes: self::intOption(
                 $options,
-                'max_buffered_response_bytes',
-                $defaults->maxBufferedResponseBytes
-            ),
-            readTimeout: self::floatOption(
-                $options,
-                'read_timeout',
-                $defaults->readTimeout
-            ),
+                'max_buffered_response_bytes'
+            ) ?? $defaults->maxBufferedResponseBytes,
+            readTimeout: self::floatOption($options, 'read_timeout')
+                ?? $defaults->readTimeout,
             maxResponseBodyBytes: self::intOption(
                 $options,
-                'max_response_body_bytes',
-                $defaults->maxResponseBodyBytes
-            ),
+                'max_response_body_bytes'
+            ) ?? $defaults->maxResponseBodyBytes,
             uploadBufferSize: self::intOption(
                 $options,
-                'upload_buffer_size',
-                $defaults->uploadBufferSize
-            ),
+                'upload_buffer_size'
+            ) ?? $defaults->uploadBufferSize,
             bufferedDownloadBufferSize: self::intOption(
                 $options,
-                'buffered_download_buffer_size',
-                $defaults->bufferedDownloadBufferSize
-            )
+                'buffered_download_buffer_size'
+            ) ?? $defaults->bufferedDownloadBufferSize
         );
     }
 
@@ -234,6 +333,16 @@ final readonly class HttpRequestOverride implements
         $headers = $options['headers'] ?? [];
         unset($options['headers']);
 
+        return self::validateHeaders($headers);
+    }
+
+    /**
+     * Validate request headers.
+     *
+     * @return array<string, string|list<string>>
+     */
+    private static function validateHeaders(mixed $headers): array
+    {
         if (!\is_array($headers)) {
             throw new \InvalidArgumentException(
                 self::KEY . '.headers must be an associative array.'
@@ -307,14 +416,10 @@ final readonly class HttpRequestOverride implements
     }
 
     /** @param array<string, mixed> $options */
-    private static function floatOption(
-        array $options,
-        string $name,
-        float $default
-    ): float
+    private static function floatOption(array $options, string $name): ?float
     {
         if (!isset($options[$name])) {
-            return $default;
+            return null;
         }
 
         $value = $options[$name];
@@ -328,14 +433,10 @@ final readonly class HttpRequestOverride implements
     }
 
     /** @param array<string, mixed> $options */
-    private static function intOption(
-        array $options,
-        string $name,
-        int $default
-    ): int
+    private static function intOption(array $options, string $name): ?int
     {
         if (!isset($options[$name])) {
-            return $default;
+            return null;
         }
 
         if (!\is_int($options[$name])) {
@@ -348,14 +449,10 @@ final readonly class HttpRequestOverride implements
     }
 
     /** @param array<string, mixed> $options */
-    private static function boolOption(
-        array $options,
-        string $name,
-        bool $default
-    ): bool
+    private static function boolOption(array $options, string $name): ?bool
     {
         if (!isset($options[$name])) {
-            return $default;
+            return null;
         }
 
         if (!\is_bool($options[$name])) {
@@ -368,17 +465,9 @@ final readonly class HttpRequestOverride implements
     }
 
     /** @param array<string, mixed> $options */
-    private static function nullableStringOption(
-        array $options,
-        string $name,
-        ?string $default
-    ): ?string
+    private static function stringOption(array $options, string $name): ?string
     {
-        if (!\array_key_exists($name, $options)) {
-            return $default;
-        }
-
-        $value = $options[$name];
+        $value = $options[$name] ?? null;
         if ($value !== null && !\is_string($value)) {
             throw new \InvalidArgumentException(
                 self::KEY . ".{$name} must be a string or null."
@@ -389,28 +478,22 @@ final readonly class HttpRequestOverride implements
     }
 
     /**
-     * Resolve an object-valued HTTP option.
+     * Read an object-valued HTTP option.
      *
      * @template T of object
      *
      * @param array<string, mixed> $options
      * @param class-string<T> $class
-     * @param T|null $default
      *
      * @return T|null
      */
     private static function objectOption(
         array $options,
         string $name,
-        string $class,
-        ?object $default
+        string $class
     ): ?object
     {
-        if (!\array_key_exists($name, $options)) {
-            return $default;
-        }
-
-        $value = $options[$name];
+        $value = $options[$name] ?? null;
         if ($value !== null && !$value instanceof $class) {
             throw new \InvalidArgumentException(
                 self::KEY . ".{$name} must be an instance of {$class}."
