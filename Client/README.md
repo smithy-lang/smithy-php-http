@@ -221,7 +221,10 @@ $client = new CurlClient(
 
 Automatic mode negotiates HTTP/2 over TLS through ALPN and falls back to
 HTTP/1.1. Plain HTTP uses HTTP/1.1 unless HTTP/2 is enforced. Enforced version
-policies reject a response negotiated with another version.
+policies reject a response negotiated with another version. Concurrent requests
+on a new route open their own connections under automatic mode, so HTTP/1.1
+servers handle them in parallel. Enforced HTTP/2 makes concurrent requests wait
+for the first connection and multiplex on it.
 
 ## Errors
 

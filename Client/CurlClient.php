@@ -357,7 +357,7 @@ final class CurlClient implements HttpClientInterface
             if (\defined('CURLOPT_PIPEWAIT')) {
                 $curlOptions[\constant('CURLOPT_PIPEWAIT')] =
                     $this->connectConfig->versionPolicy
-                        !== HTTPVersionPolicy::EnforceHTTP_1_1;
+                        === HTTPVersionPolicy::EnforceHTTP_2;
             }
 
             \curl_setopt_array($handle, $curlOptions);
