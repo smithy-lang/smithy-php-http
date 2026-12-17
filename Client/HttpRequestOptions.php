@@ -49,7 +49,7 @@ final class HttpRequestOptions implements TransportOptionsInterface
         public readonly ?CancellationInterface $cancellation = null,
 
         /** Maximum buffered response bytes before transport backpressure. */
-        public readonly int $responseBufferSize = 64 * 1024,
+        public readonly int $responseBufferSize = 256 * 1024,
 
         /** Largest response body buffered automatically in memory. */
         public readonly int $maxBufferedResponseBytes = 1024 * 1024,

@@ -100,7 +100,7 @@ $response = $client->sendRequest(
 | `decodeContent` | `true` | Requests automatic content decoding from cURL. |
 | `cancellation` | `null` | Cancels connection acquisition or transfer work. |
 | `maxBufferedResponseBytes` | 1 MiB | Streams responses above this decoded size. |
-| `responseBufferSize` | 64 KiB | Bounds queued bytes for streamed responses. |
+| `responseBufferSize` | 256 KiB | Bounds queued bytes for streamed responses. |
 | `maxResponseBodyBytes` | `0` | Limits decoded response bytes. Zero disables the limit. |
 | `uploadBufferSize` | 128 KiB | Sets the preferred cURL upload buffer size. |
 | `bufferedDownloadBufferSize` | 256 KiB | Sets the preferred buffer for automatic downloads. |

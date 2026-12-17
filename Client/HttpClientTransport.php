@@ -31,6 +31,9 @@ use Smithy\Http\Message\{
  */
 final readonly class HttpClientTransport implements TransportInterface
 {
+    /** Default HttpRequestOptions::$maxBufferedResponseBytes (1 MiB). */
+    private const DEFAULT_MAX_BUFFERED_RESPONSE_BYTES = 1024 * 1024;
+
     public function __construct(
         public HttpClientInterface $httpClient
     ) {}
@@ -62,6 +65,12 @@ final readonly class HttpClientTransport implements TransportInterface
         }
 
         $httpRequest = HttpTransportRequest::expect($request);
+
+        if ($context->operation->getOutputStreamMember() !== null) {
+            $options = self::withStreamedResponse(
+                $options ?? $this->httpClient->getDefaultRequestOptions()
+            );
+        }
 
         return new HttpTransportResponse(
             $this->httpClient->sendRequest($httpRequest->request, $options)
@@ -103,6 +112,37 @@ final readonly class HttpClientTransport implements TransportInterface
         }
 
         return true;
+    }
+
+    /**
+     * Stream every response of an operation with a streaming output member.
+     *
+     * The transport then knows before the transfer starts that the body
+     * streams. An explicit non-default maxBufferedResponseBytes is kept.
+     */
+    private static function withStreamedResponse(
+        HttpRequestOptions $options
+    ): HttpRequestOptions
+    {
+        if ($options->maxBufferedResponseBytes
+            !== self::DEFAULT_MAX_BUFFERED_RESPONSE_BYTES
+        ) {
+            return $options;
+        }
+
+        return new HttpRequestOptions(
+            timeout: $options->timeout,
+            proxy: $options->proxy,
+            decodeContent: $options->decodeContent,
+            trailers: $options->trailers,
+            cancellation: $options->cancellation,
+            responseBufferSize: $options->responseBufferSize,
+            maxBufferedResponseBytes: 0,
+            readTimeout: $options->readTimeout,
+            maxResponseBodyBytes: $options->maxResponseBodyBytes,
+            uploadBufferSize: $options->uploadBufferSize,
+            bufferedDownloadBufferSize: $options->bufferedDownloadBufferSize
+        );
     }
 
     private static function prepareRequestBodyForRetry(

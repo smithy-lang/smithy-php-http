@@ -47,6 +47,12 @@ use Smithy\Http\Message\StringResponseStream;
  */
 final class CurlClient implements HttpClientInterface
 {
+    /**
+     * cURL receive buffer for requests known to stream. cURL hands at most
+     * 16 KiB to each write callback, so a larger buffer only leaves cURL
+     * holding unread bytes when a backpressure pause lands mid-read.
+     */
+    private const STREAMED_RECEIVE_BUFFER_SIZE = 16 * 1024;
     private const MIN_POLL_INTERVAL = 0.001;
     private const MAX_POLL_INTERVAL = 0.01;
     private const POLL_BACKOFF_FACTOR = 2.0;
@@ -292,7 +298,15 @@ final class CurlClient implements HttpClientInterface
                 512 * 1024
             );
 
-            if ($bufferedDownload
+            if ($options->maxBufferedResponseBytes === 0) {
+                // Every non-empty body streams, so the size is final before
+                // the transfer starts and is never changed mid-transfer.
+                \curl_setopt(
+                    $handle,
+                    CURLOPT_BUFFERSIZE,
+                    self::STREAMED_RECEIVE_BUFFER_SIZE
+                );
+            } elseif ($bufferedDownload
                 && $bufferedDownloadBufferSize > 0
             ) {
                 \curl_setopt(
