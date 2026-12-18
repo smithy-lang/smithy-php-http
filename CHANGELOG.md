@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-RC.10 - 2026-12-18
+
+### Enhancements
+
+- Operations with a streaming output member stream their responses with a 16 KiB cURL receive buffer set before the transfer starts, and `HttpRequestOptions::$responseBufferSize` defaults to 256 KiB.
+
 ## 0.1.0-RC.9 - 2026-12-12
 
 ### Bug fixes
