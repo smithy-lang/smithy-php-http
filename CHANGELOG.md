@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-RC.12 - 2026-12-22
+
+### Miscellaneous
+
+- Add native return and param types to closures and arrow functions.
+
 ## 0.1.0-RC.10 - 2026-12-18
 
 ### Enhancements
