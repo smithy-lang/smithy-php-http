@@ -360,7 +360,7 @@ final class Uri implements UriInterface
     {
         return \preg_replace_callback(
             '/(?:[^a-zA-Z0-9_\-.~:@!$&\'()*+,;=%\/]+|%(?![A-Fa-f0-9]{2}))/',
-            fn(array $match) => \rawurlencode($match[0]),
+            fn(array $match): string => \rawurlencode($match[0]),
             $path
         ) ?? throw new \InvalidArgumentException('Unable to encode URI path.');
     }
@@ -372,7 +372,7 @@ final class Uri implements UriInterface
     {
         return \preg_replace_callback(
             '/(?:[^a-zA-Z0-9_\-.~!$&\'()*+,;=%:@\/?]+|%(?![A-Fa-f0-9]{2}))/',
-            fn(array $match) => \rawurlencode($match[0]),
+            fn(array $match): string => \rawurlencode($match[0]),
             $str
         ) ?? throw new \InvalidArgumentException(
             'Unable to encode URI query or fragment.'
